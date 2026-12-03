@@ -13,6 +13,7 @@ the additions are the download step, per-cohort runs and the TPM merge.
 
 ```
 kallisto_snakemake/
+├── kallisto_envr.yml          # condo environment for repository
 ├── Kallisto_Index/
 │   └── Snakemake              # downloads GENCODE v40 transcripts and builds the kallisto index
 └── Run_Kallisto/
