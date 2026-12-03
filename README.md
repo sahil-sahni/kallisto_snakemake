@@ -132,3 +132,6 @@ Columns are run accessions (SRR/ERR). Use `runinfo.tsv` (`sample_alias`,
 When combining these tables with datasets annotated with a different GENCODE release
 (for example v19), match genes on the Ensembl ID without the version suffix, or on
 the gene symbol.
+
+### Disclaimer
+README and some portion of the code was modified using AI for parallelization purposes
