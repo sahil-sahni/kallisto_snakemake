@@ -38,8 +38,8 @@ kallisto_snakemake/
 - Conda/mamba environment named `kallisto`:
 
 ```bash
-mamba create -n kallisto -c conda-forge -c bioconda \
-    kallisto=0.46.1 snakemake pandas sra-tools pigz
+mamba env create -f kallisto_envr.yml
+conda activate kallisto
 ```
 
 Check the version with `kallisto version`. The index and the quantification must be
