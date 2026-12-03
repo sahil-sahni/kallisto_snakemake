@@ -1,7 +1,7 @@
 # Kallisto_Index
 Snakemake pipeline to build kallisto index
 
-By default GENCODE Human Transcriptome v38 will be downloaded.
+By default GENCODE Human Transcriptome v40 will be downloaded.
 To build the most updated index, check the latest available version of human transcriptome at https://www.gencodegenes.org/human/ and replace the version on line 3 of the Snakemake script.
 Run the following command to build the index:
 
