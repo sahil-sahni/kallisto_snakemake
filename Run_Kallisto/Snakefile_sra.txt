@@ -1,0 +1,57 @@
+# Snakefile_sra: download each SRR from SRA -> kallisto quant -> delete FASTQs
+# Uses the same config.yaml and samples.tsv as the original Snakefile.
+configfile: "config.yaml"
+
+import pandas as pd
+
+samples = pd.read_table(config["sample_file"]).set_index("sample", drop=False)
+DATA = config["DATASET_PATH"]
+OUT = config["OUTPUT_PATH"]
+
+
+rule all:
+    input:
+        expand(OUT + "/{sample}/abundance.tsv", sample=samples["sample"]),
+
+
+rule download:
+    output:
+        r1=temp(DATA + "/{sample}_1.fastq.gz"),
+        r2=temp(DATA + "/{sample}_2.fastq.gz"),
+    params:
+        data=DATA,
+    threads: 2
+    resources:
+        download=1,
+        mem_mb=4000,
+    retries: 2
+    log:
+        "logs/download/{sample}.log",
+    shell:
+        """
+        (
+        prefetch --max-size 500G -O {params.data}/sra {wildcards.sample}
+        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.sample}
+        rm -rf {params.data}/sra/{wildcards.sample} {params.data}/{wildcards.sample}.fastq
+        pigz -p {threads} {params.data}/{wildcards.sample}_1.fastq {params.data}/{wildcards.sample}_2.fastq
+        ) > {log} 2>&1
+        """
+
+
+rule kallisto:
+    input:
+        r1=DATA + "/{sample}_1.fastq.gz",
+        r2=DATA + "/{sample}_2.fastq.gz",
+        index=config["KALLISTO_INDEX"],
+    output:
+        OUT + "/{sample}/abundance.tsv",
+    params:
+        outdir=OUT + "/{sample}",
+    threads: 4
+    resources:
+        mem_mb=8000,
+    priority: 10
+    log:
+        "logs/kallisto/{sample}.log",
+    shell:
+        "kallisto quant -i {input.index} -o {params.outdir} -t {threads} {input.r1} {input.r2} > {log} 2>&1"
