@@ -16,8 +16,4 @@ This command submits a parent job which will run the snakemake script. Then base
 
 TODO:
 - Ideally the kallisto version should be specified in YAML file and should be downloaded automatically if necessary.
-- Ideally in the absence of a kallisto index, the pipeline should build it automatically.
-
-### Disclaimer
-submit_cohort.sh, Snakefile_sra, and merge_tpm.py were generated using Claude with supervision.
-
+- Ideally in the absence of a kallisto index, the pipeline should build it automatically. 
