@@ -19,21 +19,18 @@ kallisto_snakemake/
     ├── Snakefile_sra          # download (prefetch/fasterq-dump) → kallisto quant → delete FASTQs
     ├── submit_cohort.sh       # sets up cohorts/<ACCESSION>/ and submits its Slurm job
     ├── merge_tpm.py           # merges abundance.tsv files into TPM matrices
-    ├── Snakefile, sbatch.sh,  # original pipeline files, kept for reference
+    ├── Snakefile, sbatch.sh,  # original pipeline files, kept for reference (from LupienLab/kallisto_snakemake)
     │   cluster_config.yaml
     └── cohorts/
         └── <ACCESSION>/
-            ├── runinfo.tsv    # run list from ENA            (tracked in git)
-            ├── samples.tsv    # paired-end runs to process    (tracked in git)
-            ├── config.yaml    # paths for this cohort         (tracked in git)
-            ├── data/          # temporary FASTQs              (not tracked)
-            ├── logs/          # per-sample logs               (not tracked)
-            ├── results/       # <run>/abundance.tsv           (not tracked)
-            └── gene_tpm.tsv, transcript_tpm.tsv              (not tracked)
+            ├── runinfo.tsv    # run list from ENA            
+            ├── samples.tsv    # paired-end runs to process    
+            ├── config.yaml    # paths for this cohort         
+            ├── data/          # temporary FASTQs              
+            ├── logs/          # per-sample logs               
+            ├── results/       # <run>/abundance.tsv           
+            └── gene_tpm.tsv, transcript_tpm.tsv              
 ```
-
-Large files (the index, FASTQs, results and TPM tables) stay on the cluster and are
-excluded by `.gitignore`.
 
 ## Requirements
 
@@ -55,7 +52,15 @@ Before the first run, edit these lines in `Run_Kallisto/submit_cohort.sh`:
 - `BASE=`: full path to this repository on your cluster
 - `#SBATCH --partition`, `--mail-user`, and the other `#SBATCH` lines in the job section
 
-## Step 1: Build the index (once)
+## Step 1: Clone repository (once)
+
+```bash
+cd /path/to/your/project/space
+git clone https://github.com/sahil-sahni/kallisto_snakemake.git kallisto_snakemake
+cd kallisto_snakemake
+```
+
+## Step 2: Build the index (once)
 
 ```bash
 cd Kallisto_Index
@@ -66,7 +71,7 @@ sbatch --mem=40g -c 1 -t 4:00:00 -o index_v40.log --wrap \
 This produces `gencode.v40.transcripts.idx` and `gencode.v40.transcripts.fa`.
 Building the index needs about 30 GB of memory; with less, it is killed (exit status 137).
 
-## Step 2: Submit a cohort
+## Step 3: Submit a cohort
 
 ```bash
 cd Run_Kallisto
@@ -89,7 +94,7 @@ cohort needs about 100 GB of free disk for temporary FASTQs.
 Only public data works with this script. dbGaP (controlled-access) cohorts need their
 own `samples.tsv` and `--ngc <key.ngc>` added to `prefetch` in `Snakefile_sra`.
 
-## Step 3: Monitor
+## Step 4: Monitor
 
 ```bash
 squeue -u $USER
@@ -101,7 +106,7 @@ done
 Logs are in `cohorts/<ACCESSION>/kallisto_<jobid>.log` and
 `cohorts/<ACCESSION>/logs/{download,kallisto}/<run>.log`.
 
-## Step 4: Stop, retry or redo
+## Step 5 (optional): Stop, retry or redo
 
 | Task | Command |
 |---|---|
