@@ -114,7 +114,7 @@ Logs are in `cohorts/<ACCESSION>/kallisto_<jobid>.log` and
 | Stop a cohort | `scancel -u $USER -n kal_<ACCESSION>` |
 | Retry after a stop, time-out or failures | `rm -rf cohorts/<ACCESSION>/data/tmp && bash submit_cohort.sh <ACCESSION>` |
 | Redo one finished sample | `rm -rf cohorts/<ACCESSION>/results/<run>`, then resubmit |
-| Find failed samples | `grep -l -i -E "error|fail" cohorts/<ACCESSION>/logs/*/*.log` |
+| Find failed samples | `grep -l -i "error\|fail" cohorts/<ACCESSION>/logs/*/*.log` |
 
 Finished samples are skipped on a retry. The job runs `--unlock` and
 `--rerun-incomplete`, so no other cleanup is needed.
