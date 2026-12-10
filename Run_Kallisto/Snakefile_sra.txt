@@ -1,0 +1,102 @@
+# Snakefile_sra: download each run from SRA -> kallisto quant -> delete FASTQs
+# Handles paired-end and single-end runs. samples.tsv needs columns: sample, layout (PAIRED/SINGLE).
+# If the layout column is missing, every run is treated as PAIRED.
+configfile: "config.yaml"
+
+import pandas as pd
+
+samples = pd.read_table(config["sample_file"]).set_index("sample", drop=False)
+if "layout" not in samples.columns:
+    samples["layout"] = "PAIRED"
+samples["layout"] = samples["layout"].str.upper()
+
+DATA = config["DATASET_PATH"]
+OUT = config["OUTPUT_PATH"]
+FRAG_LEN = config.get("FRAG_LEN", 200)  # single-end only: estimated fragment length
+FRAG_SD = config.get("FRAG_SD", 20)     # single-end only: fragment length SD
+
+wildcard_constraints:
+    sample="[A-Za-z0-9]+",
+
+
+rule all:
+    input:
+        expand(OUT + "/{sample}/abundance.tsv", sample=samples["sample"]),
+
+
+rule download_pe:
+    output:
+        r1=temp(DATA + "/{sample}_1.fastq.gz"),
+        r2=temp(DATA + "/{sample}_2.fastq.gz"),
+    params:
+        data=DATA,
+    threads: 4
+    resources:
+        download=1,
+        mem_mb=4000,
+    retries: 2
+    log:
+        "logs/download/{sample}.log",
+    shell:
+        """
+        (
+        prefetch --max-size 500G -O {params.data}/sra {wildcards.sample}
+        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.sample}
+        rm -rf {params.data}/sra/{wildcards.sample} {params.data}/{wildcards.sample}.fastq
+        pigz -p {threads} {params.data}/{wildcards.sample}_1.fastq {params.data}/{wildcards.sample}_2.fastq
+        ) > {log} 2>&1
+        """
+
+
+rule download_se:
+    output:
+        r=temp(DATA + "/{sample}.fastq.gz"),
+    params:
+        data=DATA,
+    threads: 4
+    resources:
+        download=1,
+        mem_mb=4000,
+    retries: 2
+    log:
+        "logs/download/{sample}.log",
+    shell:
+        """
+        (
+        prefetch --max-size 500G -O {params.data}/sra {wildcards.sample}
+        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.sample}
+        rm -rf {params.data}/sra/{wildcards.sample}
+        pigz -p {threads} {params.data}/{wildcards.sample}.fastq
+        ) > {log} 2>&1
+        """
+
+
+def kallisto_reads(wildcards):
+    if samples.loc[wildcards.sample, "layout"] == "SINGLE":
+        return [DATA + f"/{wildcards.sample}.fastq.gz"]
+    return [DATA + f"/{wildcards.sample}_1.fastq.gz", DATA + f"/{wildcards.sample}_2.fastq.gz"]
+
+
+def kallisto_mode(wildcards):
+    if samples.loc[wildcards.sample, "layout"] == "SINGLE":
+        return f"--single -l {FRAG_LEN} -s {FRAG_SD}"
+    return ""
+
+
+rule kallisto:
+    input:
+        reads=kallisto_reads,
+        index=config["KALLISTO_INDEX"],
+    output:
+        OUT + "/{sample}/abundance.tsv",
+    params:
+        outdir=OUT + "/{sample}",
+        mode=kallisto_mode,
+    threads: 8
+    resources:
+        mem_mb=8000,
+    priority: 10
+    log:
+        "logs/kallisto/{sample}.log",
+    shell:
+        "kallisto quant -i {input.index} -o {params.outdir} -t {threads} {params.mode} {input.reads} > {log} 2>&1"

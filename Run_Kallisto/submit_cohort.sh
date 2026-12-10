@@ -12,20 +12,24 @@ DIR=$RUN/cohorts/$ACC
 mkdir -p "$DIR"
 cd "$DIR"
 
-# 1. sample list from ENA (paired-end runs only)
-curl -s "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=${ACC}&result=read_run&fields=run_accession,library_layout,sample_alias,sample_title&format=tsv" > runinfo.tsv
-awk -F'\t' 'BEGIN{OFS="\t"; print "sample","read1","read2"} NR>1 && $2=="PAIRED" {print $1, $1"_1.fastq.gz", $1"_2.fastq.gz"}' runinfo.tsv > samples.tsv
-N=$(($(wc -l < samples.tsv) - 1))
-TOTAL=$(($(wc -l < runinfo.tsv) - 1))
-echo "$ACC: $N paired-end runs (of $TOTAL total)"
-if [ "$N" -eq 0 ]; then echo "No paired-end runs found; nothing submitted." >&2; exit 1; fi
+# 1. sample list from ENA: RNA-seq runs only (WXS/WGS/ChIP etc. are skipped), paired- and single-end
+curl -s "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=${ACC}&result=read_run&fields=run_accession,library_layout,library_strategy,library_source,library_name,sample_alias,sample_title&format=tsv" > runinfo.tsv
+echo "$ACC: runs by library_strategy / library_source:"
+awk -F'\t' 'NR>1 {print "   " $3 " / " $4}' runinfo.tsv | sort | uniq -c
+awk -F'\t' 'BEGIN{OFS="\t"; print "sample","layout"} NR>1 && $3=="RNA-Seq" && $4=="TRANSCRIPTOMIC" && ($2=="PAIRED" || $2=="SINGLE") {print $1, $2}' runinfo.tsv > samples.tsv
+PE=$(awk -F'\t' '$2=="PAIRED"' samples.tsv | wc -l)
+SE=$(awk -F'\t' '$2=="SINGLE"' samples.tsv | wc -l)
+echo "$ACC: keeping $PE paired-end + $SE single-end RNA-Seq runs"
+if [ $((PE + SE)) -eq 0 ]; then echo "No RNA-Seq runs found; nothing submitted. Check the counts above." >&2; exit 1; fi
 
 # 2. config for this cohort
 cat > config.yaml << CFG
 sample_file: samples.tsv
-KALLISTO_INDEX: $BASE/Kallisto_Index/gencode.v40.transcripts.idx
+KALLISTO_INDEX: $BASE/Kallisto_Index/gencode.v38.transcripts.idx
 DATASET_PATH: data
 OUTPUT_PATH: results
+FRAG_LEN: 200   # single-end runs only
+FRAG_SD: 20     # single-end runs only
 CFG
 
 # 3. submit the job
@@ -50,5 +54,5 @@ snakemake -s $RUN/Snakefile_sra --configfile config.yaml --cores 16 \\
   --resources download=6 mem_mb=90000 \\
   --keep-going --rerun-incomplete
 
-python $RUN/merge_tpm.py results $BASE/Kallisto_Index/gencode.v40.transcripts.fa
+python $RUN/merge_tpm.py results $BASE/Kallisto_Index/gencode.v38.transcripts.fa
 JOB
