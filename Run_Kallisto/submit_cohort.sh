@@ -13,13 +13,15 @@ mkdir -p "$DIR"
 cd "$DIR"
 
 # 1. sample list from ENA: RNA-seq runs only (WXS/WGS/ChIP etc. are skipped), paired- and single-end
-curl -s "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=${ACC}&result=read_run&fields=run_accession,library_layout,library_strategy,library_source,library_name,sample_alias,sample_title&format=tsv" > runinfo.tsv
+curl -s "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=${ACC}&result=read_run&fields=run_accession,library_layout,library_strategy,library_source,experiment_accession,library_name,sample_alias,sample_title&format=tsv" > runinfo.tsv
 echo "$ACC: runs by library_strategy / library_source:"
 awk -F'\t' 'NR>1 {print "   " $3 " / " $4}' runinfo.tsv | sort | uniq -c
-awk -F'\t' 'BEGIN{OFS="\t"; print "sample","layout"} NR>1 && $3=="RNA-Seq" && $4=="TRANSCRIPTOMIC" && ($2=="PAIRED" || $2=="SINGLE") {print $1, $2}' runinfo.tsv > samples.tsv
-PE=$(awk -F'\t' '$2=="PAIRED"' samples.tsv | wc -l)
-SE=$(awk -F'\t' '$2=="SINGLE"' samples.tsv | wc -l)
-echo "$ACC: keeping $PE paired-end + $SE single-end RNA-Seq runs"
+# one row per run; runs of the same experiment (SRX/ERX) are merged into one sample
+awk -F'\t' 'BEGIN{OFS="\t"; print "sample","run","layout"} NR>1 && $3=="RNA-Seq" && $4=="TRANSCRIPTOMIC" && ($2=="PAIRED" || $2=="SINGLE") {print $5, $1, $2}' runinfo.tsv > samples.tsv
+PE=$(awk -F'\t' '$3=="PAIRED"' samples.tsv | wc -l)
+SE=$(awk -F'\t' '$3=="SINGLE"' samples.tsv | wc -l)
+NS=$(awk -F'\t' 'NR>1 {print $1}' samples.tsv | sort -u | wc -l)
+echo "$ACC: keeping $PE paired-end + $SE single-end RNA-Seq runs, from $NS samples (experiments)"
 if [ $((PE + SE)) -eq 0 ]; then echo "No RNA-Seq runs found; nothing submitted. Check the counts above." >&2; exit 1; fi
 
 # 2. config for this cohort
@@ -50,7 +52,7 @@ cd $DIR
 
 snakemake -s $RUN/Snakefile_sra --configfile config.yaml --unlock
 snakemake -s $RUN/Snakefile_sra --configfile config.yaml --cores 16 \\
-  --set-threads kallisto=4 download=2 \\
+  --set-threads kallisto=4 download_pe=2 download_se=2 \\
   --resources download=6 mem_mb=90000 \\
   --keep-going --rerun-incomplete
 
