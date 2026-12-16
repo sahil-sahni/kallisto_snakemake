@@ -1,14 +1,26 @@
 # Snakefile_sra: download each run from SRA -> kallisto quant -> delete FASTQs
-# Handles paired-end and single-end runs. samples.tsv needs columns: sample, layout (PAIRED/SINGLE).
-# If the layout column is missing, every run is treated as PAIRED.
+# Handles paired-end and single-end runs, and samples sequenced over several runs.
+# samples.tsv: one row per run, columns sample, run, layout (PAIRED/SINGLE).
+#   sample = the SRX/ERX experiment the run belongs to; runs that share a sample are
+#   quantified together in one kallisto call. Without a "run" column, each row is its
+#   own sample (old behaviour). Without a layout column, every run is treated as PAIRED.
 configfile: "config.yaml"
 
 import pandas as pd
 
-samples = pd.read_table(config["sample_file"]).set_index("sample", drop=False)
-if "layout" not in samples.columns:
-    samples["layout"] = "PAIRED"
-samples["layout"] = samples["layout"].str.upper()
+runs = pd.read_table(config["sample_file"])
+if "run" not in runs.columns:
+    runs["run"] = runs["sample"]
+if "layout" not in runs.columns:
+    runs["layout"] = "PAIRED"
+runs["layout"] = runs["layout"].str.upper()
+runs = runs.sort_values(["sample", "run"])
+bad = runs.groupby("sample")["layout"].nunique()
+if (bad > 1).any():
+    raise ValueError(f"samples mixing PAIRED and SINGLE runs: {list(bad[bad > 1].index)}")
+SAMPLES = runs["sample"].unique().tolist()
+LAYOUT = runs.groupby("sample")["layout"].first()
+RUNS = runs.groupby("sample")["run"].apply(list)
 
 DATA = config["DATASET_PATH"]
 OUT = config["OUTPUT_PATH"]
@@ -17,17 +29,18 @@ FRAG_SD = config.get("FRAG_SD", 20)     # single-end only: fragment length SD
 
 wildcard_constraints:
     sample="[A-Za-z0-9]+",
+    run="[A-Za-z0-9]+",
 
 
 rule all:
     input:
-        expand(OUT + "/{sample}/abundance.tsv", sample=samples["sample"]),
+        expand(OUT + "/{sample}/abundance.tsv", sample=SAMPLES),
 
 
 rule download_pe:
     output:
-        r1=temp(DATA + "/{sample}_1.fastq.gz"),
-        r2=temp(DATA + "/{sample}_2.fastq.gz"),
+        r1=temp(DATA + "/{run}_1.fastq.gz"),
+        r2=temp(DATA + "/{run}_2.fastq.gz"),
     params:
         data=DATA,
     threads: 4
@@ -36,21 +49,21 @@ rule download_pe:
         mem_mb=4000,
     retries: 2
     log:
-        "logs/download/{sample}.log",
+        "logs/download/{run}.log",
     shell:
         """
         (
-        prefetch --max-size 500G -O {params.data}/sra {wildcards.sample}
-        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.sample}
-        rm -rf {params.data}/sra/{wildcards.sample} {params.data}/{wildcards.sample}.fastq
-        pigz -p {threads} {params.data}/{wildcards.sample}_1.fastq {params.data}/{wildcards.sample}_2.fastq
+        prefetch --max-size 500G -O {params.data}/sra {wildcards.run}
+        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.run}
+        rm -rf {params.data}/sra/{wildcards.run} {params.data}/{wildcards.run}.fastq
+        pigz -p {threads} {params.data}/{wildcards.run}_1.fastq {params.data}/{wildcards.run}_2.fastq
         ) > {log} 2>&1
         """
 
 
 rule download_se:
     output:
-        r=temp(DATA + "/{sample}.fastq.gz"),
+        r=temp(DATA + "/{run}.fastq.gz"),
     params:
         data=DATA,
     threads: 4
@@ -59,26 +72,31 @@ rule download_se:
         mem_mb=4000,
     retries: 2
     log:
-        "logs/download/{sample}.log",
+        "logs/download/{run}.log",
     shell:
         """
         (
-        prefetch --max-size 500G -O {params.data}/sra {wildcards.sample}
-        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.sample}
-        rm -rf {params.data}/sra/{wildcards.sample}
-        pigz -p {threads} {params.data}/{wildcards.sample}.fastq
+        prefetch --max-size 500G -O {params.data}/sra {wildcards.run}
+        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.run}
+        rm -rf {params.data}/sra/{wildcards.run}
+        pigz -p {threads} {params.data}/{wildcards.run}.fastq
         ) > {log} 2>&1
         """
 
 
 def kallisto_reads(wildcards):
-    if samples.loc[wildcards.sample, "layout"] == "SINGLE":
-        return [DATA + f"/{wildcards.sample}.fastq.gz"]
-    return [DATA + f"/{wildcards.sample}_1.fastq.gz", DATA + f"/{wildcards.sample}_2.fastq.gz"]
+    # all runs of the sample; paired-end files stay in pair order: r1, r2, r1, r2, ...
+    files = []
+    for r in RUNS[wildcards.sample]:
+        if LAYOUT[wildcards.sample] == "SINGLE":
+            files.append(DATA + f"/{r}.fastq.gz")
+        else:
+            files += [DATA + f"/{r}_1.fastq.gz", DATA + f"/{r}_2.fastq.gz"]
+    return files
 
 
 def kallisto_mode(wildcards):
-    if samples.loc[wildcards.sample, "layout"] == "SINGLE":
+    if LAYOUT[wildcards.sample] == "SINGLE":
         return f"--single -l {FRAG_LEN} -s {FRAG_SD}"
     return ""
 
