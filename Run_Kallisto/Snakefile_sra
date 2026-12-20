@@ -53,9 +53,17 @@ rule download_pe:
     shell:
         """
         (
-        prefetch --max-size 500G -O {params.data}/sra {wildcards.run}
-        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.run}
-        rm -rf {params.data}/sra/{wildcards.run} {params.data}/{wildcards.run}.fastq
+        mkdir -p {params.data}/sra {params.data}/tmp
+        # fixed file names: NCBI may serve a run under a newer accession (e.g. SRR215... -> SRR412...)
+        # retry with growing pauses: NCBI's lookup service sometimes drops or throttles requests
+        ok=0
+        for i in 1 2 3 4 5; do
+          if prefetch --max-size 500G -o {params.data}/sra/{wildcards.run}.sra {wildcards.run}; then ok=1; break; fi
+          echo "prefetch attempt $i failed; waiting $((i * 120)) s"; sleep $((i * 120))
+        done
+        [ "$ok" = 1 ] || exit 1
+        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -o {params.data}/{wildcards.run}.fastq {params.data}/sra/{wildcards.run}.sra
+        rm -f {params.data}/sra/{wildcards.run}.sra {params.data}/{wildcards.run}.fastq
         pigz -p {threads} {params.data}/{wildcards.run}_1.fastq {params.data}/{wildcards.run}_2.fastq
         ) > {log} 2>&1
         """
@@ -76,9 +84,16 @@ rule download_se:
     shell:
         """
         (
-        prefetch --max-size 500G -O {params.data}/sra {wildcards.run}
-        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -O {params.data} {params.data}/sra/{wildcards.run}
-        rm -rf {params.data}/sra/{wildcards.run}
+        mkdir -p {params.data}/sra {params.data}/tmp
+        # retry with growing pauses: NCBI's lookup service sometimes drops or throttles requests
+        ok=0
+        for i in 1 2 3 4 5; do
+          if prefetch --max-size 500G -o {params.data}/sra/{wildcards.run}.sra {wildcards.run}; then ok=1; break; fi
+          echo "prefetch attempt $i failed; waiting $((i * 120)) s"; sleep $((i * 120))
+        done
+        [ "$ok" = 1 ] || exit 1
+        fasterq-dump --split-3 -e {threads} -t {params.data}/tmp -o {params.data}/{wildcards.run}.fastq {params.data}/sra/{wildcards.run}.sra
+        rm -f {params.data}/sra/{wildcards.run}.sra
         pigz -p {threads} {params.data}/{wildcards.run}.fastq
         ) > {log} 2>&1
         """
