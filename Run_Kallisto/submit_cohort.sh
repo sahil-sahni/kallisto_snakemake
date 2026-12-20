@@ -63,7 +63,7 @@ cd $DIR
 snakemake -s $RUN/Snakefile_sra --configfile config.yaml --unlock
 snakemake -s $RUN/Snakefile_sra --configfile config.yaml --cores 16 \\
   --set-threads kallisto=4 download_pe=2 download_se=2 \\
-  --resources download=6 mem_mb=90000 \\
+  --resources download=3 mem_mb=90000 \\
   --keep-going --rerun-incomplete
 
 python $RUN/merge_tpm.py results $BASE/Kallisto_Index/gencode.v38.transcripts.fa
